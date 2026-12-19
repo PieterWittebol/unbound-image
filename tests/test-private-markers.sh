@@ -71,4 +71,20 @@ out="$(env -u PRIVATE_MARKERS "$script" other.txt)" || rc=$?
 check "file patterns exit code" 1 "$rc"
 check "file patterns output" "other.txt:1" "$out"
 
+# CRLF pattern lines still hit.
+printf 'secret-foo\n' > crlf.txt
+rc=0
+out="$(PRIVATE_MARKERS=$'secret-foo\r\n' "$script" crlf.txt)" || rc=$?
+check "crlf exit code" 1 "$rc"
+check "crlf output" "crlf.txt:1" "$out"
+
+# Invalid pattern fails closed and leaks neither pattern nor match.
+rc=0
+out="$(PRIVATE_MARKERS=$'example\\.invalid\nsecret-(foo' "$script" crlf.txt other.txt 2>&1)" || rc=$?
+if [ "$rc" -ne 0 ]; then check "invalid pattern fails" ok ok; else check "invalid pattern fails" nonzero "$rc"; fi
+case "$out" in
+  *secret-*) check "invalid pattern not echoed" no yes ;;
+  *) check "invalid pattern not echoed" no no ;;
+esac
+
 exit "$fail"
