@@ -37,7 +37,27 @@ RUN set -eux; \
     make -j"$(nproc)"; \
     make install DESTDIR=/out
 
-FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+# Assemble the runtime filesystem with its own apk database, so Trivy still
+# sees the OS and packages but the image has no busybox, no shell and no apk.
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS rootfs
+
+# Upgrade first so package fixes published after the pinned base digest are
+# picked up by the weekly rebuild.
+# hadolint ignore=DL3017,DL3018
+RUN apk upgrade --no-cache \
+ && apk --root /rootfs --initdb --no-cache \
+      --keys-dir /etc/apk/keys --repositories-file /etc/apk/repositories \
+      add alpine-release musl libevent libssl3 libcrypto3 libexpat \
+      ca-certificates-bundle dnssec-root \
+ && mkdir -p /rootfs/run/unbound /rootfs/etc/unbound/unbound.conf.d /rootfs/usr/sbin \
+ && printf 'root:x:0:0:root:/root:/sbin/nologin\nunbound:x:5335:5335:unbound:/etc/unbound:/sbin/nologin\n' > /rootfs/etc/passwd \
+ && printf 'root:x:0:\nunbound:x:5335:\n' > /rootfs/etc/group \
+ && chown 5335:5335 /rootfs/run/unbound
+
+COPY --from=build /out/usr/sbin/unbound /out/usr/sbin/unbound-checkconf /out/usr/sbin/unbound-control /rootfs/usr/sbin/
+COPY rootfs/etc/unbound/unbound.conf /rootfs/etc/unbound/unbound.conf
+
+FROM scratch
 
 ARG UNBOUND_VERSION=1.26.3
 ARG SOURCE_URL=""
@@ -50,19 +70,7 @@ LABEL org.opencontainers.image.source="${SOURCE_URL}" \
       org.opencontainers.image.version="${UNBOUND_VERSION}" \
       org.opencontainers.image.base.digest="${BASE_DIGEST}"
 
-# Upgrade first so package fixes published after the pinned base digest are
-# picked up by the weekly rebuild.
-# hadolint ignore=DL3017,DL3018
-RUN apk upgrade --no-cache \
- && apk add --no-cache libevent openssl expat ca-certificates dnssec-root \
- && addgroup -g 5335 -S unbound \
- && adduser -u 5335 -S -D -H -h /etc/unbound -s /sbin/nologin -G unbound unbound \
- && mkdir -p /run/unbound /etc/unbound/unbound.conf.d \
- && chown 5335:5335 /run/unbound
-
-COPY --from=build /out/usr/sbin/unbound /out/usr/sbin/unbound-checkconf /usr/sbin/
-COPY --from=build /out/usr/sbin/unbound-control /usr/sbin/
-COPY rootfs/ /
+COPY --from=rootfs /rootfs /
 
 USER 5335:5335
 EXPOSE 5335/tcp 5335/udp

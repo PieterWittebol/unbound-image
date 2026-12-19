@@ -132,4 +132,10 @@ label="$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.bas
 [ "$label" = "$pinned" ] || fail "base.digest label '$label' != pinned '$pinned'"
 pass "base.digest label matches the pinned digest"
 
+# 9. No shell in the image
+if docker run --rm --entrypoint /bin/sh "$image" -c true >/dev/null 2>&1; then
+  fail "image contains /bin/sh"
+fi
+pass "image has no shell"
+
 echo "All checks passed"

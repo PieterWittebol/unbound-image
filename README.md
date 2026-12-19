@@ -6,7 +6,8 @@ validating, recursive DNS resolver.
 - Unbound is built from the official NLnet Labs release tarball. The build
   fails unless the tarball's GPG signature verifies against the NLnet Labs
   release signing key committed in this repository.
-- Multi-stage build on a pinned Alpine base; the runtime image holds only
+- Multi-stage build on a pinned Alpine base; the runtime image is built FROM
+  scratch (no shell, no busybox, no apk) and holds only
   Unbound, its libraries and the DNSSEC root trust anchor.
 - Runs as a non-root user, listens on port 5335 (TCP and UDP), amd64 only.
 
