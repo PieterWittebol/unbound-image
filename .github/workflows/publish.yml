@@ -38,6 +38,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # A re-run of an old run would sign an old commit with the main identity
+      # and move `latest` back. Only the current HEAD of main is published
+      # (pushes, the weekly schedule and dispatches on main all run on it).
+      - name: Refuse anything but the current HEAD of main
+        run: bash scripts/check-main-head.sh "$GITHUB_SHA"
+
       # The docker-container driver is needed for the local build cache and
       # for SBOM and provenance attestations. Its BuildKit image runs
       # privileged, so it is pinned by digest instead of buildx-stable-1.
@@ -77,6 +83,11 @@ jobs:
           {
             echo "versioned=$UNBOUND_VERSION-$stamp"
           } >> "$GITHUB_OUTPUT"
+
+      # Again right before anything is pushed: main may have moved while this
+      # run was building. The run for the newer commit then publishes.
+      - name: Check main has not moved since the build
+        run: bash scripts/check-main-head.sh "$GITHUB_SHA"
 
       - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
