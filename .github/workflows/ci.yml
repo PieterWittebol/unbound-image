@@ -61,7 +61,9 @@ jobs:
         run: bash tests/test-private-markers.sh
 
       - name: Test the build helpers
-        run: bash tests/test-build-args.sh
+        run: |
+          bash tests/test-build-args.sh
+          bash tests/test-compare-layers.sh
 
   privacy:
     name: privacy

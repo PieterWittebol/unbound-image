@@ -82,18 +82,16 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      # Same inputs as the tested build, with the cache of that build as the
-      # only cache source: every layer is the tested one.
-      - name: Push the image with SBOM and provenance
+      # Push by digest only: no tag points at the image until it is verified,
+      # signed and attested. Same inputs as the tested build, with the cache of
+      # that build as the only cache source.
+      - name: Push the image by digest with SBOM and provenance
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64
-          push: true
-          tags: |
-            ${{ env.IMAGE }}:${{ steps.tags.outputs.versioned }}
-            ${{ env.IMAGE }}:latest
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           build-args: |
             UNBOUND_VERSION=${{ env.UNBOUND_VERSION }}
             BASE_DIGEST=${{ env.BASE_DIGEST }}
@@ -102,6 +100,16 @@ jobs:
           cache-from: type=local,src=${{ runner.temp }}/buildcache
           sbom: true
           provenance: mode=max
+
+      # A cache miss would silently rebuild with fresh packages. Compare layer
+      # diff IDs (config digests differ by timestamp) and fail on any difference.
+      - name: Verify the pushed layers are the tested ones
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          docker image inspect unbound-image:publish --format '{{json .RootFS.Layers}}' > "$RUNNER_TEMP/tested.json"
+          docker buildx imagetools inspect "$IMAGE@$DIGEST" --format '{{json .Image}}' > "$RUNNER_TEMP/pushed.json"
+          bash scripts/compare-layers.sh "$RUNNER_TEMP/tested.json" "$RUNNER_TEMP/pushed.json"
 
       # Cosign 2.x with the legacy tag-based signature (sha256-<digest>.sig),
       # so hosts running Debian's cosign 2.5 can verify. In cosign 2.6 the new
@@ -122,6 +130,20 @@ jobs:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
+
+      # Only now do the tags move. Single source and no annotations, so the
+      # original bytes are re-pushed and the digest stays the same.
+      - name: Tag the signed digest
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          VERSIONED: ${{ steps.tags.outputs.versioned }}
+        run: |
+          docker buildx imagetools create -t "$IMAGE:$VERSIONED" -t "$IMAGE:latest" "$IMAGE@$DIGEST"
+          for tag in "$VERSIONED" latest; do
+            got="$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{.Manifest.Digest}}')"
+            [ "$got" = "$DIGEST" ] || { echo "tag $tag is $got, expected $DIGEST" >&2; exit 1; }
+            echo "tag $tag ok"
+          done
 
       - name: Write the job summary
         env:
