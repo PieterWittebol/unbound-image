@@ -28,15 +28,19 @@ for f in "${files[@]}"; do
     continue
   fi
 
+  # Resolve YAML anchors/aliases once, so every check sees the real values.
+  src="$(mktemp)"
+  yq 'explode(.)' "$f" >"$src"
+
   # Top-level permissions must be exactly {}.
-  if [ "$(yq -o=json -I=0 '.permissions' "$f")" != "{}" ]; then
+  if [ "$(yq -o=json -I=0 '.permissions' "$src")" != "{}" ]; then
     bad "$name" "top-level 'permissions: {}' is missing"
   fi
 
   # Every job declares its own permissions.
   while IFS= read -r job; do
     [ -n "$job" ] && bad "$name" "job '$job' has no permissions block"
-  done < <(yq -r '.jobs | to_entries | .[] | select(.value.permissions == null) | .key' "$f")
+  done < <(yq -r '.jobs | to_entries | .[] | select(.value.permissions == null) | .key' "$src")
 
   # Every uses: is owner/repo[/path]@<40-hex>.
   while IFS= read -r use; do
@@ -44,10 +48,10 @@ for f in "${files[@]}"; do
     if ! [[ "$use" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/[A-Za-z0-9_./-]+)?@[0-9a-f]{40}$ ]]; then
       bad "$name" "uses '$use' is not pinned to a 40-hex commit SHA"
     fi
-  done < <(yq -r '.. | select(tag == "!!map") | .uses | select(. != null)' "$f")
+  done < <(yq -r '.. | select(tag == "!!map") | .uses | select(. != null)' "$src")
 
   # No pull_request_target trigger, in any of the three 'on:' shapes.
-  on_json="$(yq -o=json -I=0 '.on' "$f")"
+  on_json="$(yq -o=json -I=0 '.on' "$src")"
   if [[ "$on_json" == *pull_request_target* ]]; then
     bad "$name" "uses the pull_request_target trigger"
   fi
@@ -58,7 +62,7 @@ for f in "${files[@]}"; do
     if ! [[ "$runner" =~ ^ubuntu- ]]; then
       bad "$name" "runs-on '$runner' is not an ubuntu-* runner"
     fi
-  done < <(yq -r '.jobs[]["runs-on"] | .. | select(tag == "!!str")' "$f")
+  done < <(yq -r '.jobs[]["runs-on"] | .. | select(tag == "!!str")' "$src")
 
   # Permission scopes: no blanket read-all/write-all anywhere; the sensitive
   # write scopes only in the one job that needs them (parsed, not grepped, so
@@ -67,7 +71,7 @@ for f in "${files[@]}"; do
   while IFS=$'\t' read -r scope perm; do
     [ -z "$scope" ] && continue
     bad "$name" "'$scope' uses blanket permissions '$perm'"
-  done < <(yq -r "$scopes | select(.p | tag == \"!!str\") | .scope + \"\t\" + .p" "$f")
+  done < <(yq -r "$scopes | select(.p | tag == \"!!str\") | .scope + \"\t\" + .p" "$src")
   while IFS=$'\t' read -r scope key; do
     [ -z "$scope" ] && continue
     case "$key" in
@@ -82,8 +86,9 @@ for f in "${files[@]}"; do
         fi
         ;;
     esac
-  done < <(yq -r "$scopes | select(.p | tag == \"!!map\") | .scope as \$s | .p | to_entries | .[] | select(.value == \"write\") | \$s + \"\t\" + .key" "$f")
+  done < <(yq -r "$scopes | select(.p | tag == \"!!map\") | .scope as \$s | .p | to_entries | .[] | select(.value == \"write\") | \$s + \"\t\" + .key" "$src")
 
+  rm -f "$src"
   if [ "$fail" -eq "$before" ]; then echo "ok   $name"; fi
 done
 

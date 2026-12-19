@@ -41,11 +41,11 @@ RUN set -eux; \
 # sees the OS and packages but the image has no busybox, no shell and no apk.
 FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS rootfs
 
-# Upgrade first so package fixes published after the pinned base digest are
-# picked up by the weekly rebuild.
-# hadolint ignore=DL3017,DL3018
-RUN apk upgrade --no-cache \
- && apk --root /rootfs --initdb --no-cache \
+# `apk --root ... add` installs the newest packages from the repository at
+# build time, so the weekly rebuild picks up fixes published after the pinned
+# base digest.
+# hadolint ignore=DL3018
+RUN apk --root /rootfs --initdb --no-cache \
       --keys-dir /etc/apk/keys --repositories-file /etc/apk/repositories \
       add alpine-release musl libevent libssl3 libcrypto3 libexpat \
       ca-certificates-bundle dnssec-root \
