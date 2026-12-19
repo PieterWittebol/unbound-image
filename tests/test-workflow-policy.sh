@@ -13,7 +13,7 @@ bad() {
 }
 
 shopt -s nullglob
-files=("$dir"/*.yml)
+files=("$dir"/*.yml "$dir"/*.yaml)
 if [ "${#files[@]}" -eq 0 ]; then
   echo "FAIL: no workflows found in $dir" >&2
   exit 1
@@ -60,12 +60,29 @@ for f in "${files[@]}"; do
     fi
   done < <(yq -r '.jobs[]["runs-on"] | .. | select(tag == "!!str")' "$f")
 
-  # Publish-only permissions.
-  if [ "$name" != "publish.yml" ]; then
-    if grep -Eq '^[[:space:]]*(id-token|packages)[[:space:]]*:[[:space:]]*write' "$f"; then
-      bad "$name" "id-token/packages: write is only allowed in publish.yml"
-    fi
-  fi
+  # Permission scopes: no blanket read-all/write-all anywhere; the sensitive
+  # write scopes only in the one job that needs them (parsed, not grepped, so
+  # flow style and quoted keys are covered).
+  scopes='[{"scope": "(top-level)", "p": .permissions}] + [.jobs | to_entries | .[] | {"scope": .key, "p": .value.permissions}] | .[] | select(.p != null)'
+  while IFS=$'\t' read -r scope perm; do
+    [ -z "$scope" ] && continue
+    bad "$name" "'$scope' uses blanket permissions '$perm'"
+  done < <(yq -r "$scopes | select(.p | tag == \"!!str\") | .scope + \"\t\" + .p" "$f")
+  while IFS=$'\t' read -r scope key; do
+    [ -z "$scope" ] && continue
+    case "$key" in
+      id-token | packages | attestations)
+        if [ "$name" != "publish.yml" ] || [ "$scope" != "publish" ]; then
+          bad "$name" "'$scope' has $key: write (only job 'publish' in publish.yml may)"
+        fi
+        ;;
+      actions)
+        if [ "$name" != "scan.yml" ] || [ "$scope" != "dispatch" ]; then
+          bad "$name" "'$scope' has actions: write (only job 'dispatch' in scan.yml may)"
+        fi
+        ;;
+    esac
+  done < <(yq -r "$scopes | select(.p | tag == \"!!map\") | .scope as \$s | .p | to_entries | .[] | select(.value == \"write\") | \$s + \"\t\" + .key" "$f")
 
   if [ "$fail" -eq "$before" ]; then echo "ok   $name"; fi
 done

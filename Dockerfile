@@ -50,8 +50,11 @@ LABEL org.opencontainers.image.source="${SOURCE_URL}" \
       org.opencontainers.image.version="${UNBOUND_VERSION}" \
       org.opencontainers.image.base.digest="${BASE_DIGEST}"
 
-# hadolint ignore=DL3018
-RUN apk add --no-cache libevent openssl expat ca-certificates dnssec-root \
+# Upgrade first so package fixes published after the pinned base digest are
+# picked up by the weekly rebuild.
+# hadolint ignore=DL3017,DL3018
+RUN apk upgrade --no-cache \
+ && apk add --no-cache libevent openssl expat ca-certificates dnssec-root \
  && addgroup -g 5335 -S unbound \
  && adduser -u 5335 -S -D -H -h /etc/unbound -s /sbin/nologin -G unbound unbound \
  && mkdir -p /run/unbound /etc/unbound/unbound.conf.d \
