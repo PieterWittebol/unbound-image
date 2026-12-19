@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Block commits that contain private markers or secrets.
+set -euo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+staged=()
+while IFS= read -r -d '' f; do
+  staged+=("$f")
+done < <(git diff --cached --name-only -z --diff-filter=ACMR)
+
+if [ "${#staged[@]}" -gt 0 ]; then
+  if ! scripts/check-private-markers.sh "${staged[@]}"; then
+    echo "pre-commit: private markers found (see file:line above)" >&2
+    exit 1
+  fi
+fi
+
+gitleaks git --staged --no-banner --redact
