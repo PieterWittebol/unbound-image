@@ -45,7 +45,14 @@
       "platformAutomerge": true
     },
     {
-      "description": "Give a broken Unbound release a day to be pulled before it ships",
+      "description": "Hold automerged version and digest updates for 3 days so a hijacked release is noticed before publish.yml runs it. pin and pinDigest are excluded: they change no content. timestamp-optional because GHCR, Quay and ECR expose no release timestamps and the default timestamp-required would hold those updates forever (they then get no age check). Later rules win, so the Unbound rule below overrides this one",
+      "matchDatasources": ["docker", "github-tags", "github-releases"],
+      "matchUpdateTypes": ["major", "minor", "patch", "digest"],
+      "minimumReleaseAge": "3 days",
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
+      "description": "Unbound gets 1 day instead of 3: a broken release is pulled quickly, and Unbound is the one dependency we want fast",
       "matchDepNames": ["NLnetLabs/unbound"],
       "minimumReleaseAge": "1 day"
     },

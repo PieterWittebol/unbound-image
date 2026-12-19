@@ -90,7 +90,29 @@ check "major never automerges" "false" \
   "$(q "[${rules}[] | select(.matchUpdateTypes == [\"major\"])][0].automerge")"
 check "major rule is last automerge rule" "true" \
   "$(q "([${rules} | to_entries[] | select(.value.automerge != null) | .key] | max) == ([${rules} | to_entries[] | select(.value.matchUpdateTypes == [\"major\"]) | .key][0])")"
-check "unbound minimumReleaseAge" "1 day" \
-  "$(q "[${rules}[] | select(.matchDepNames == [\"NLnetLabs/unbound\"])][0].minimumReleaseAge")"
+# Effective hold: the last matching rule that sets minimumReleaseAge wins.
+age_of() { # datasource depName updateType
+  jq -r --arg ds "$1" --arg dn "$2" --arg ut "$3" '
+    [.packageRules[]
+     | select(.minimumReleaseAge != null)
+     | select(.matchDatasources == null or (.matchDatasources | index($ds) != null))
+     | select(.matchDepNames == null or (.matchDepNames | index($dn) != null))
+     | select(.matchUpdateTypes == null or (.matchUpdateTypes | index($ut) != null))
+     | .minimumReleaseAge] | last // "none"' "$cfg"
+}
+check "age: unbound minor" "1 day" "$(age_of github-tags NLnetLabs/unbound minor)"
+check "age: unbound patch" "1 day" "$(age_of github-tags NLnetLabs/unbound patch)"
+check "age: action patch" "3 days" "$(age_of github-tags actions/checkout patch)"
+check "age: action major" "3 days" "$(age_of github-tags actions/checkout major)"
+check "age: tool image minor" "3 days" "$(age_of docker rhysd/actionlint minor)"
+check "age: base image digest" "3 days" "$(age_of docker alpine digest)"
+check "age: cosign minor" "3 days" "$(age_of github-releases sigstore/cosign minor)"
+check "age: pin is not held" "none" "$(age_of github-tags actions/checkout pinDigest)"
+# GHCR, Quay and ECR expose no release timestamps; the default
+# timestamp-required would hold those updates forever.
+check "age rule: timestamp-optional" "timestamp-optional" \
+  "$(q "[${rules}[] | select(.minimumReleaseAge == \"3 days\")][0].minimumReleaseAgeBehaviour")"
+check "age rule precedes unbound rule" "true" \
+  "$(q "([${rules} | to_entries[] | select(.value.minimumReleaseAge == \"3 days\") | .key][0]) < ([${rules} | to_entries[] | select(.value.minimumReleaseAge == \"1 day\") | .key][0])")"
 
 exit "$fail"
