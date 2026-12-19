@@ -33,7 +33,7 @@ jobs:
         id: trivy
         run: |
           rc=0
-          TRIVY_EXIT_CODE=10 bash scripts/trivy-gate.sh "$IMAGE:latest" || rc=$?
+          TRIVY_EXIT_CODE=10 bash scripts/trivy-gate.sh --remote "$IMAGE:latest" || rc=$?
           case "$rc" in
             0) echo "fixable=false" >> "$GITHUB_OUTPUT" ;;
             10) echo "fixable=true" >> "$GITHUB_OUTPUT" ;;
