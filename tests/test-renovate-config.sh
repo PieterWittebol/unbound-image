@@ -50,7 +50,7 @@ check "unbound manager: file" '["/^Dockerfile$/"]' "$(q "[$unbound][0].managerFi
 check "unbound manager: regex" 'ARG UNBOUND_VERSION=(?<currentValue>\S+)' "$(q "[$unbound][0].matchStrings[0]")"
 check "unbound manager: extractVersion" '^release-(?<version>\d+\.\d+\.\d+)$' "$(q "[$unbound][0].extractVersionTemplate")"
 check "unbound regex matches Dockerfile" "1.26.3" \
-  "$(grep -E '^ARG UNBOUND_VERSION=' "$root/Dockerfile" | head -n 1 | jq -Rr --arg re 'ARG UNBOUND_VERSION=(?<currentValue>\S+)' 'capture($re).currentValue')"
+  "$(grep -E '^ARG UNBOUND_VERSION=' "$root/Dockerfile" | awk 'NR==1' | jq -Rr --arg re 'ARG UNBOUND_VERSION=(?<currentValue>\S+)' 'capture($re).currentValue')"
 
 # Tool images pinned as image:tag@sha256:digest in workflows and scripts.
 tools='.customManagers[] | select(.datasourceTemplate == "docker")'

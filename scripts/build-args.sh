@@ -8,7 +8,7 @@ dockerfile="${DOCKERFILE:-$root/Dockerfile}"
 
 case "${1:-}" in
   version)
-    value="$(sed -n 's/^ARG UNBOUND_VERSION=//p' "$dockerfile" | head -n1)"
+    value="$(sed -n 's/^ARG UNBOUND_VERSION=//p' "$dockerfile" | awk 'NR==1')"
     [ -n "$value" ] || { echo "no UNBOUND_VERSION in Dockerfile" >&2; exit 1; }
     ;;
   digest)

@@ -79,7 +79,8 @@ grep -qx '5335' <<<"$uids" ||
 pass "runs as 5335:5335"
 
 # 2. Version
-version="$(docker exec "$cid" unbound -V | head -n1)"
+vout="$(docker exec "$cid" unbound -V)"
+version="${vout%%$'\n'*}"
 [ "$version" = "Version $expected" ] ||
   fail "unbound -V says '$version', expected 'Version $expected'"
 pass "version $expected"
