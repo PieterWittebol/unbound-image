@@ -1,0 +1,63 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "labels": ["dependencies"],
+  "schedule": ["at any time"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Unbound release pinned in the Dockerfile",
+      "managerFilePatterns": ["/^Dockerfile$/"],
+      "matchStrings": ["ARG UNBOUND_VERSION=(?<currentValue>\\S+)"],
+      "datasourceTemplate": "github-tags",
+      "depNameTemplate": "NLnetLabs/unbound",
+      "extractVersionTemplate": "^release-(?<version>\\d+\\.\\d+\\.\\d+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "Tool container images pinned as image:tag@sha256:digest",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/[^/]+\\.ya?ml$/",
+        "/^scripts/[^/]+\\.sh$/"
+      ],
+      "matchStrings": [
+        "(?<depName>[A-Za-z0-9][A-Za-z0-9./_-]*):(?<currentValue>[A-Za-z0-9._-]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "cosign release installed by sigstore/cosign-installer",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": ["cosign-release:\\s*(?<currentValue>v\\S+)"],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "sigstore/cosign"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Non-major, digest and pin updates merge themselves once checks pass",
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "automerge": true,
+      "platformAutomerge": true
+    },
+    {
+      "description": "Give a broken Unbound release a day to be pulled before it ships",
+      "matchDepNames": ["NLnetLabs/unbound"],
+      "minimumReleaseAge": "1 day"
+    },
+    {
+      "description": "Hosts verify signatures with cosign 2.x, which needs the legacy signature format",
+      "matchDepNames": ["sigstore/cosign"],
+      "allowedVersions": "<3.0.0"
+    },
+    {
+      "description": "Major updates always need a human; keep this rule last",
+      "matchUpdateTypes": ["major"],
+      "automerge": false
+    }
+  ]
+}

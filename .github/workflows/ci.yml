@@ -65,6 +65,11 @@ jobs:
           bash tests/test-build-args.sh
           bash tests/test-compare-layers.sh
 
+      # Pinned renovate package, validated with Renovate's own validator
+      # (about 20 s, node and npx are preinstalled on the runner).
+      - name: Test the Renovate config
+        run: bash tests/test-renovate-config.sh
+
   privacy:
     name: privacy
     # Fork PRs never receive secrets, so the marker check cannot run for them.
