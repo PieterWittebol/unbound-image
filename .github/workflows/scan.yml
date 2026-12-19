@@ -1,0 +1,56 @@
+name: Scan
+
+on:
+  schedule:
+    - cron: "30 1 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  IMAGE: ghcr.io/pieterwittebol/unbound-image
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+jobs:
+  scan:
+    name: scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      fixable: ${{ steps.trivy.outputs.fixable }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Exit code 10 means findings; any other failure is a scanner error and
+      # fails the job, so an error never reads as "nothing to fix".
+      - name: Scan the published image
+        id: trivy
+        run: |
+          rc=0
+          TRIVY_EXIT_CODE=10 bash scripts/trivy-gate.sh "$IMAGE:latest" || rc=$?
+          case "$rc" in
+            0) echo "fixable=false" >> "$GITHUB_OUTPUT" ;;
+            10) echo "fixable=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "Trivy failed with exit code $rc" >&2; exit "$rc" ;;
+          esac
+
+  dispatch:
+    name: dispatch
+    needs: scan
+    if: needs.scan.outputs.fixable == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start a rebuild
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run publish.yml --ref main

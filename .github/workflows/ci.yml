@@ -60,6 +60,9 @@ jobs:
       - name: Test the private-marker guard
         run: bash tests/test-private-markers.sh
 
+      - name: Test the build helpers
+        run: bash tests/test-build-args.sh
+
   privacy:
     name: privacy
     # Fork PRs never receive secrets, so the marker check cannot run for them.
@@ -104,49 +107,17 @@ jobs:
         env:
           SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
           REVISION: ${{ github.sha }}
-        run: |
-          version="$(sed -n 's/^ARG UNBOUND_VERSION=//p' Dockerfile | head -n1)"
-          digest="$(sed -n 's/^FROM alpine[^@]*@\(sha256:[0-9a-f]*\).*/\1/p' Dockerfile | sort -u)"
-          [ -n "$version" ] || { echo "no UNBOUND_VERSION in Dockerfile" >&2; exit 1; }
-          [ "$(printf '%s\n' "$digest" | wc -l)" -eq 1 ] && [ -n "$digest" ] \
-            || { echo "FROM lines must share exactly one pinned digest" >&2; exit 1; }
-          docker buildx build --load \
-            --build-arg "UNBOUND_VERSION=$version" \
-            --build-arg "BASE_DIGEST=$digest" \
-            --build-arg "SOURCE_URL=$SOURCE_URL" \
-            --build-arg "REVISION=$REVISION" \
-            -t unbound-image:ci .
-          {
-            echo "UNBOUND_VERSION=$version"
-            echo "BASE_DIGEST=$digest"
-          } >> "$GITHUB_ENV"
+        run: bash scripts/build-image.sh unbound-image:ci
 
       - name: Check the image labels
         env:
           SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
           REVISION: ${{ github.sha }}
-        run: |
-          label() {
-            docker inspect -f "{{index .Config.Labels \"org.opencontainers.image.$1\"}}" unbound-image:ci
-          }
-          check() {
-            local got
-            got="$(label "$1")"
-            [ -n "$got" ] || { echo "label $1 is empty" >&2; exit 1; }
-            [ "$got" = "$2" ] || { echo "label $1 is '$got', expected '$2'" >&2; exit 1; }
-            echo "label $1 ok"
-          }
-          check source "$SOURCE_URL"
-          check revision "$REVISION"
-          check version "$UNBOUND_VERSION"
-          check base.digest "$BASE_DIGEST"
+        run: bash scripts/check-labels.sh unbound-image:ci
 
       # SMOKE_FORWARD_ADDR stays unset: CI proves iterative resolution.
       - name: Run the smoke test
         run: bash tests/smoke.sh unbound-image:ci "$UNBOUND_VERSION"
 
       - name: Scan the image with Trivy
-        run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-            "$TRIVY_IMAGE" image --severity HIGH,CRITICAL --ignore-unfixed \
-            --exit-code 1 unbound-image:ci
+        run: bash scripts/trivy-gate.sh unbound-image:ci
