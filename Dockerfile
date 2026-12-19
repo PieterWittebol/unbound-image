@@ -1,0 +1,66 @@
+# syntax=docker/dockerfile:1
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS build
+
+ARG UNBOUND_VERSION=1.26.3
+ARG UNBOUND_URL=https://nlnetlabs.nl/downloads/unbound/unbound-${UNBOUND_VERSION}.tar.gz
+ARG UNBOUND_ASC_URL=https://nlnetlabs.nl/downloads/unbound/unbound-${UNBOUND_VERSION}.tar.gz.asc
+
+# hadolint ignore=DL3018
+RUN apk add --no-cache build-base openssl-dev libevent-dev expat-dev gnupg wget
+
+SHELL ["/bin/ash", "-o", "pipefail", "-c"]
+WORKDIR /src
+COPY keys/nlnetlabs-g2.asc /keys/nlnetlabs-g2.asc
+
+# Only the NLnet Labs release key G2 is trusted: a dedicated keyring, checked
+# with gpgv, and the fingerprint must match before the tarball is verified.
+RUN set -eux; \
+    wget -q -O unbound.tar.gz "${UNBOUND_URL}"; \
+    wget -q -O unbound.tar.gz.asc "${UNBOUND_ASC_URL}"; \
+    gpg --dearmor < /keys/nlnetlabs-g2.asc > /keys/trusted.gpg; \
+    fpr="$(gpg --show-keys --with-colons /keys/nlnetlabs-g2.asc | awk -F: '/^fpr:/ {print $10; exit}')"; \
+    [ "$fpr" = "231018690C4D903EF419146AA144323DEAACDF45" ]; \
+    gpgv --keyring /keys/trusted.gpg unbound.tar.gz.asc unbound.tar.gz; \
+    tar xzf unbound.tar.gz --strip-components=1; \
+    ./configure \
+      --prefix=/usr \
+      --sysconfdir=/etc \
+      --with-libevent \
+      --with-ssl \
+      --without-pythonmodule \
+      --without-pyunbound \
+      --disable-dnscrypt \
+      --disable-systemd \
+      --without-libnghttp2 \
+      --without-libngtcp2 \
+      --disable-static; \
+    make -j"$(nproc)"; \
+    make install DESTDIR=/out
+
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+
+ARG UNBOUND_VERSION=1.26.3
+ARG SOURCE_URL=""
+ARG REVISION=""
+ARG BASE_DIGEST=sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+
+LABEL org.opencontainers.image.source="${SOURCE_URL}" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.version="${UNBOUND_VERSION}" \
+      org.opencontainers.image.base.digest="${BASE_DIGEST}"
+
+# hadolint ignore=DL3018
+RUN apk add --no-cache libevent openssl expat ca-certificates dnssec-root \
+ && addgroup -g 5335 -S unbound \
+ && adduser -u 5335 -S -D -H -h /etc/unbound -s /sbin/nologin -G unbound unbound \
+ && mkdir -p /run/unbound /etc/unbound/unbound.conf.d \
+ && chown 5335:5335 /run/unbound
+
+COPY --from=build /out/usr/sbin/unbound /out/usr/sbin/unbound-checkconf /usr/sbin/
+COPY --from=build /out/usr/sbin/unbound-control /usr/sbin/
+COPY rootfs/ /
+
+USER 5335:5335
+EXPOSE 5335/tcp 5335/udp
+ENTRYPOINT ["unbound", "-d", "-c", "/etc/unbound/unbound.conf"]
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 CMD ["unbound-control", "status"]
