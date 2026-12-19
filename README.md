@@ -63,11 +63,15 @@ gh attestation verify oci://ghcr.io/pieterwittebol/unbound-image:latest \
 ```sh
 git config core.hooksPath .githooks
 bash tests/test-private-markers.sh
+bash tests/test-commit-msg-hook.sh
 ```
 
 The pre-commit hook runs `scripts/check-private-markers.sh` on staged files
 (patterns come from a local, untracked `.private-markers` file, or from the
-`PRIVATE_MARKERS` environment variable in CI) and `gitleaks`.
+`PRIVATE_MARKERS` environment variable in CI) and `gitleaks`. The commit-msg
+hook runs the same check on the commit message and the author and committer
+identity. CI also checks every commit message, identity and diff in the
+history.
 
 ## Support
 
