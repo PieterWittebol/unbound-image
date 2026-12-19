@@ -10,6 +10,18 @@ validating, recursive DNS resolver.
   Unbound, its libraries and the DNSSEC root trust anchor.
 - Runs as a non-root user, listens on port 5335 (TCP and UDP), amd64 only.
 
+## Building locally
+
+```bash
+digest="$(sed -n 's/^FROM alpine[^@]*@\(sha256:[0-9a-f]*\).*/\1/p' Dockerfile | sort -u)"
+docker build --build-arg BASE_DIGEST="$digest" -t unbound-image:test .
+bash tests/smoke.sh unbound-image:test <unbound-version>
+```
+
+`BASE_DIGEST` feeds the `org.opencontainers.image.base.digest` label; the
+smoke test fails if it is missing or differs from the digest pinned in the
+`FROM` lines.
+
 ## How it is built and verified
 
 Every pull request and push runs linting, a privacy and secret scan, a build,

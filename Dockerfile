@@ -18,8 +18,8 @@ RUN set -eux; \
     wget -q -O unbound.tar.gz "${UNBOUND_URL}"; \
     wget -q -O unbound.tar.gz.asc "${UNBOUND_ASC_URL}"; \
     gpg --dearmor < /keys/nlnetlabs-g2.asc > /keys/trusted.gpg; \
-    fpr="$(gpg --show-keys --with-colons /keys/nlnetlabs-g2.asc | awk -F: '/^fpr:/ {print $10; exit}')"; \
-    [ "$fpr" = "231018690C4D903EF419146AA144323DEAACDF45" ]; \
+    fprs="$(gpg --show-keys --with-colons /keys/nlnetlabs-g2.asc | awk -F: '/^fpr:/ {print $10}')"; \
+    [ "$fprs" = "231018690C4D903EF419146AA144323DEAACDF45" ]; \
     gpgv --keyring /keys/trusted.gpg unbound.tar.gz.asc unbound.tar.gz; \
     tar xzf unbound.tar.gz --strip-components=1; \
     ./configure \
@@ -42,7 +42,8 @@ FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5
 ARG UNBOUND_VERSION=1.26.3
 ARG SOURCE_URL=""
 ARG REVISION=""
-ARG BASE_DIGEST=sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+# Passed by the build: --build-arg BASE_DIGEST=<digest from the FROM line>
+ARG BASE_DIGEST
 
 LABEL org.opencontainers.image.source="${SOURCE_URL}" \
       org.opencontainers.image.revision="${REVISION}" \

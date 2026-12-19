@@ -125,4 +125,11 @@ code="$(docker inspect -f '{{.State.ExitCode}}' "$bid")"
 [ "$code" != 0 ] || fail "broken config exited 0"
 pass "broken config exits non-zero ($code)"
 
+# 8. base.digest label equals the digest pinned on both FROM lines
+pinned="$(grep '^FROM alpine' "$root/Dockerfile" | sed 's/.*@\(sha256:[0-9a-f]*\).*/\1/' | sort -u)"
+[ "$(wc -l <<<"$pinned")" -eq 1 ] || fail "FROM lines do not pin one digest: $pinned"
+label="$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.base.digest"}}' "$image")"
+[ "$label" = "$pinned" ] || fail "base.digest label '$label' != pinned '$pinned'"
+pass "base.digest label matches the pinned digest"
+
 echo "All checks passed"
