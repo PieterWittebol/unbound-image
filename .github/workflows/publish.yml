@@ -127,6 +127,20 @@ jobs:
           docker buildx imagetools inspect "$IMAGE@$DIGEST" --format '{{json .Image}}' > "$RUNNER_TEMP/pushed.json"
           bash scripts/compare-layers.sh "$RUNNER_TEMP/tested.json" "$RUNNER_TEMP/pushed.json"
 
+      # The push rebuilt the image config too: check its labels, user,
+      # entrypoint and the rest against the tested image before signing.
+      - name: Verify the pushed config is the tested one
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
+          REVISION: ${{ github.sha }}
+        run: |
+          docker pull -q --platform linux/amd64 "$IMAGE@$DIGEST"
+          bash scripts/check-labels.sh "$IMAGE@$DIGEST"
+          docker image inspect unbound-image:publish --format '{{json .Config}}' > "$RUNNER_TEMP/tested-config.json"
+          docker image inspect "$IMAGE@$DIGEST" --format '{{json .Config}}' > "$RUNNER_TEMP/pushed-config.json"
+          bash scripts/compare-config.sh "$RUNNER_TEMP/tested-config.json" "$RUNNER_TEMP/pushed-config.json"
+
       # Cosign 2.x with the legacy tag-based signature (sha256-<digest>.sig),
       # so hosts running Debian's cosign 2.5 can verify. In cosign 2.6 the new
       # bundle format is off by default; it is also set explicitly.

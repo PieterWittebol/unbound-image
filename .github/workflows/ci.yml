@@ -67,6 +67,7 @@ jobs:
         run: |
           bash tests/test-build-args.sh
           bash tests/test-compare-layers.sh
+          bash tests/test-compare-config.sh
           bash tests/test-check-main-head.sh
 
       # Pinned renovate package, validated with Renovate's own validator
