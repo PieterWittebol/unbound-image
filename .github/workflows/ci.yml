@@ -53,17 +53,22 @@ jobs:
       - name: Check shell scripts with shellcheck
         run: |
           find scripts tests -name '*.sh' -print0 | xargs -0 shellcheck
+          shellcheck .githooks/*
 
       - name: Check the workflow policy
         run: bash tests/test-workflow-policy.sh
 
       - name: Test the private-marker guard
-        run: bash tests/test-private-markers.sh
+        run: |
+          bash tests/test-private-markers.sh
+          bash tests/test-commit-msg-hook.sh
 
       - name: Test the build helpers
         run: |
           bash tests/test-build-args.sh
           bash tests/test-compare-layers.sh
+          bash tests/test-compare-config.sh
+          bash tests/test-check-main-head.sh
 
       # Pinned renovate package, validated with Renovate's own validator
       # (about 20 s, node and npx are preinstalled on the runner).
@@ -97,6 +102,26 @@ jobs:
         env:
           PRIVATE_MARKERS: ${{ secrets.PRIVATE_MARKERS }}
         run: bash scripts/check-private-markers.sh
+
+      # Commit messages, author and committer identities and every past diff
+      # are public too (messages also land in the provenance). The line
+      # numbers point into the generated files, never at the matched text.
+      # LC_ALL=C so a byte that is not valid UTF-8 cannot make grep treat a
+      # whole file as binary and skip it.
+      - name: Check commit metadata and history for private markers
+        env:
+          PRIVATE_MARKERS: ${{ secrets.PRIVATE_MARKERS }}
+          LC_ALL: C
+        run: |
+          meta="$RUNNER_TEMP/commit-metadata.txt"
+          patches="$RUNNER_TEMP/history-patches.txt"
+          git log --all --format='%an %ae%n%cn %ce%n%B' >"$meta"
+          git log --all -p --cc >"$patches"
+          if [ ! -s "$meta" ] || [ ! -s "$patches" ]; then
+            echo "empty history export" >&2
+            exit 1
+          fi
+          bash scripts/check-private-markers.sh "$meta" "$patches"
 
   build-test-scan:
     name: build-test-scan

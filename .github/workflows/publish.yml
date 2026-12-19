@@ -38,10 +38,19 @@ jobs:
         with:
           persist-credentials: false
 
+      # A re-run of an old run would sign an old commit with the main identity
+      # and move `latest` back. Only the current HEAD of main is published
+      # (pushes, the weekly schedule and dispatches on main all run on it).
+      - name: Refuse anything but the current HEAD of main
+        run: bash scripts/check-main-head.sh "$GITHUB_SHA"
+
       # The docker-container driver is needed for the local build cache and
-      # for SBOM and provenance attestations.
+      # for SBOM and provenance attestations. Its BuildKit image runs
+      # privileged, so it is pinned by digest instead of buildx-stable-1.
       - name: Set up Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
 
       # Never read a cache here: the rootfs stage installs the newest Alpine
       # packages, and a cached layer would defeat the weekly rebuild. The cache
@@ -75,6 +84,11 @@ jobs:
             echo "versioned=$UNBOUND_VERSION-$stamp"
           } >> "$GITHUB_OUTPUT"
 
+      # Again right before anything is pushed: main may have moved while this
+      # run was building. The run for the newer commit then publishes.
+      - name: Check main has not moved since the build
+        run: bash scripts/check-main-head.sh "$GITHUB_SHA"
+
       - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -98,7 +112,9 @@ jobs:
             SOURCE_URL=${{ github.server_url }}/${{ github.repository }}
             REVISION=${{ github.sha }}
           cache-from: type=local,src=${{ runner.temp }}/buildcache
-          sbom: true
+          # The SBOM generator runs inside the build: pinned by digest, not
+          # the default stable-1 tag.
+          sbom: generator=docker/buildkit-syft-scanner:1.13.0@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
           provenance: mode=max
 
       # A cache miss would silently rebuild with fresh packages. Compare layer
@@ -110,6 +126,20 @@ jobs:
           docker image inspect unbound-image:publish --format '{{json .RootFS.Layers}}' > "$RUNNER_TEMP/tested.json"
           docker buildx imagetools inspect "$IMAGE@$DIGEST" --format '{{json .Image}}' > "$RUNNER_TEMP/pushed.json"
           bash scripts/compare-layers.sh "$RUNNER_TEMP/tested.json" "$RUNNER_TEMP/pushed.json"
+
+      # The push rebuilt the image config too: check its labels, user,
+      # entrypoint and the rest against the tested image before signing.
+      - name: Verify the pushed config is the tested one
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
+          REVISION: ${{ github.sha }}
+        run: |
+          docker pull -q --platform linux/amd64 "$IMAGE@$DIGEST"
+          bash scripts/check-labels.sh "$IMAGE@$DIGEST"
+          docker image inspect unbound-image:publish --format '{{json .Config}}' > "$RUNNER_TEMP/tested-config.json"
+          docker image inspect "$IMAGE@$DIGEST" --format '{{json .Config}}' > "$RUNNER_TEMP/pushed-config.json"
+          bash scripts/compare-config.sh "$RUNNER_TEMP/tested-config.json" "$RUNNER_TEMP/pushed-config.json"
 
       # Cosign 2.x with the legacy tag-based signature (sha256-<digest>.sig),
       # so hosts running Debian's cosign 2.5 can verify. In cosign 2.6 the new

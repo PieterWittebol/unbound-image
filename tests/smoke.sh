@@ -139,4 +139,31 @@ if docker run --rm --entrypoint /bin/sh "$image" -c true >/dev/null 2>&1; then
 fi
 pass "image has no shell"
 
+checkconf() {
+  docker run --rm "${run_opts[@]}" --entrypoint unbound-checkconf "$@"
+}
+
+# 10. unbound-checkconf accepts the default config with a valid include
+checkconf -v "$root/tests/fixtures/test.conf:/etc/unbound/unbound.conf.d/test.conf:ro" \
+  -v "$forward_conf:/etc/unbound/unbound.conf.d/forward.conf:ro" \
+  "$image" /etc/unbound/unbound.conf >/dev/null ||
+  fail "unbound-checkconf rejected the default config with test.conf"
+pass "unbound-checkconf accepts a valid config"
+
+# 11. ... and rejects it with a broken include
+if checkconf -v "$root/tests/fixtures/broken.conf:/etc/unbound/unbound.conf.d/test.conf:ro" \
+  "$image" /etc/unbound/unbound.conf >/dev/null 2>&1; then
+  fail "unbound-checkconf accepted broken.conf"
+fi
+pass "unbound-checkconf rejects a broken config"
+
+# 12. A candidate piped in on stdin is checked without a shell in the image
+# (how hosts validate a config before installing it).
+checkconf -i "$image" /dev/stdin <"$root/tests/fixtures/test.conf" >/dev/null ||
+  fail "unbound-checkconf /dev/stdin rejected test.conf"
+if checkconf -i "$image" /dev/stdin <"$root/tests/fixtures/broken.conf" >/dev/null 2>&1; then
+  fail "unbound-checkconf /dev/stdin accepted broken.conf"
+fi
+pass "unbound-checkconf validates a config piped to /dev/stdin"
+
 echo "All checks passed"
